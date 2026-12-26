@@ -1,11 +1,11 @@
-# OLADEEP HUB brand guidelines
+# ONI LABS brand guidelines
 
-- Name: OLADEEP HUB
-- Monogram: OH
-- Tagline: Innovate · Create · Build · Grow
-- Palette: deep navy/near-black, electric blue, silver and soft white.
-- Use restrained blue accents and generous negative space.
-- `oladeep-hub-logo.png` is the approved generated logo artwork crop. It is a raster logo/banner, not a vector master; create a clean SVG master later for crisp scaling and favicon use.
-- `oladeep-hub-studio-portrait.png` is the generated studio-brand portrait selected by the owner.
-- `olayemi-samuel-oni-portrait.webp` is the supplied original portrait.
-- Do not publish the mock URL text from the full original logo banner; the user has not confirmed a domain.
+- Public name: ONI LABS
+- Descriptor: Software Engineering & Digital Technology
+- Tagline: Software. Systems. Experiences.
+- Palette: deep navy and near-black, metallic silver, electric blue and cyan.
+- Use restrained highlights, clear typography and generous spacing.
+- Website header and footer: `frontend/public/assets/brand/ONI_LABS_primary_logo.png`.
+- Browser icon: `frontend/public/assets/brand/ONI_LABS_icon_512.png`.
+- Retained brand reference: `frontend/public/assets/brand/ONI_LABS_logo_and_icon.png`.
+- Preserve the original OLADEEP HUB artwork and project imagery; the public rebrand does not rename technical folders, database identifiers or service configuration.

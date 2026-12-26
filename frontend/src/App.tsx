@@ -8,12 +8,14 @@ import {
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type Profile = { id: string; display_name: string | null; role: 'visitor' | 'admin' }
-type Conversation = { id: string; user_id: string; status: string; updated_at: string; visitor?: { id: string; display_name: string | null }[] | null }
+type Conversation = { id: string; user_id: string; status: string; updated_at: string; visitor?: { id: string; display_name: string | null } | { id: string; display_name: string | null }[] | null }
 type Message = { id: string; conversation_id: string; sender_id: string; body: string; created_at: string }
 type Page = 'home' | 'about' | 'work' | 'services' | 'contact' | 'auth' | 'chat' | 'admin' | 'account' | 'privacy' | 'terms'
 function conversationVisitorName(conversation: Conversation | null | undefined): string {
   if (!conversation) return 'Select a conversation'
-  const visitor = conversation.visitor?.find(profile => profile.id === conversation.user_id)
+  const visitor = Array.isArray(conversation.visitor)
+    ? conversation.visitor.find(profile => profile.id === conversation.user_id)
+    : conversation.visitor?.id === conversation.user_id ? conversation.visitor : null
   if (!visitor) return 'Visitor'
   return visitor.display_name?.trim() || 'Visitor'
 }
@@ -61,6 +63,10 @@ export default function App() {
   const [recoveryMode, setRecoveryMode] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [conversationsLoading, setConversationsLoading] = useState(false)
+  const [conversationsError, setConversationsError] = useState('')
 
   useEffect(() => {
     if (!supabase) return
@@ -77,9 +83,33 @@ export default function App() {
     return () => listener.subscription.unsubscribe()
   }, [])
   useEffect(() => {
-    if (!supabase || !session?.user) { setProfile(null); return }
-    supabase.from('profiles').select('id,display_name,role').eq('id', session.user.id).single()
-      .then(({ data, error }) => { if (error) setNotice(error.message); else setProfile(data as Profile) })
+    let cancelled = false
+    if (!supabase || !session?.user) {
+      setProfile(null)
+      setProfileLoading(false)
+      setProfileError('')
+      return
+    }
+    setProfile(null)
+    setProfileLoading(true)
+    setProfileError('')
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from('profiles').select('id,display_name,role').eq('id', session.user.id).single()
+        if (cancelled) return
+        if (error) { setProfileError(error.message); return }
+        if (!data || data.id !== session.user.id) {
+          setProfileError('The account profile does not match the signed-in user.')
+          return
+        }
+        setProfile(data as Profile)
+      } catch (error) {
+        if (!cancelled) setProfileError(error instanceof Error ? error.message : 'Unknown profile error')
+      } finally {
+        if (!cancelled) setProfileLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
   }, [session])
   useEffect(() => {
     if (!session?.user || !profile || page !== 'auth') return
@@ -97,11 +127,23 @@ export default function App() {
     if (data) { setActiveConversation(data.id); await loadMessages(data.id) }
   }
   async function loadConversations() {
-    if (!supabase) return
-    const { data, error } = await supabase.from('conversations')
-      .select('id,user_id,status,updated_at,visitor:profiles!conversations_user_id_fkey(id,display_name)')
-      .order('updated_at', { ascending: false })
-    if (error) setNotice(error.message); else setConversations((data || []) as Conversation[])
+    if (!supabase) {
+      setConversations([])
+      setConversationsError('Supabase is not configured.')
+      return
+    }
+    setConversationsLoading(true)
+    setConversationsError('')
+    try {
+      const { data, error } = await supabase.from('conversations')
+        .select('id,user_id,status,updated_at,visitor:profiles!conversations_user_id_fkey(id,display_name)')
+        .order('updated_at', { ascending: false })
+      if (error) { setConversations([]); setConversationsError(error.message); return }
+      setConversations((data || []) as Conversation[])
+    } catch (error) {
+      setConversations([])
+      setConversationsError(error instanceof Error ? error.message : 'Unknown conversation query error')
+    } finally { setConversationsLoading(false) }
   }
   async function loadMessages(id: string) {
     if (!supabase) return
@@ -230,11 +272,25 @@ export default function App() {
 
     {page==='contact' && <main className="inner-page"><div className="page-intro"><div className="eyebrow">CONTACT</div><h1>Let's talk about<br/><span>what you're building.</span></h1><p className="lead">For project enquiries, collaboration or questions, send a message or use the direct contact links.</p></div><div className="contact-layout"><form className="contact-form" onSubmit={submitContact}><h2>Send a message</h2><label>Your name<input value={contactName} onChange={e=>setContactName(e.target.value)} required minLength={2}/></label><label>Email address<input type="email" value={contactEmail} onChange={e=>setContactEmail(e.target.value)} required/></label><label>How can I help?<textarea value={contactMessage} onChange={e=>setContactMessage(e.target.value)} required minLength={10} rows={5}/></label><button className="button button-primary" disabled={busy}>{busy?'Sendingâ€¦':'Send enquiry'} <Send size={16}/></button></form><div className="contact-details"><div className="eyebrow">DIRECT CONTACT</div><a href="mailto:oni20837@gmail.com"><Mail/> <span><small>EMAIL</small><b>oni20837@gmail.com</b></span><ArrowUpRight/></a><a href="https://wa.me/2347047820238" target="_blank" rel="noreferrer"><MessageCircle/><span><small>WHATSAPP</small><b>+234 704 782 0238</b></span><ArrowUpRight/></a><a href="https://github.com/oni20837-cmyk" target="_blank" rel="noreferrer"><Github/><span><small>GITHUB</small><b>oni20837-cmyk</b></span><ArrowUpRight/></a><p className="muted-note">Please avoid sending passwords, payment details or other sensitive information through the contact form.</p></div></div></main>}
 
-    {page==='auth' && <main className="auth-page"><section className="auth-card"><div className="eyebrow">ONI LABS CLIENT PORTAL</div><h1>{resetMode?'Reset your password':authMode==='signup'?'Create your account':'Welcome back'}</h1><p>Sign in or create an account to start a private conversation with ONI LABS.</p><form onSubmit={authenticate}>{!resetMode&&authMode==='signup'&&<label>Your name<input value={displayName} onChange={e=>setDisplayName(e.target.value)} required minLength={2} placeholder="Your name"/></label>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@example.com"/></label>{!resetMode&&<label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} placeholder="At least 8 characters"/></label>}<button className="button button-primary full" disabled={busy}>{busy?'Please waitâ€¦':resetMode?'Send reset link':authMode==='signup'?'Create account':'Sign in'} <ArrowUpRight size={16}/></button></form><div className="auth-links">{!resetMode&&<button onClick={()=>setAuthMode(authMode==='signup'?'login':'signup')}>{authMode==='signup'?'Already registered? Sign in':'Need an account? Sign up'}</button>}<button onClick={()=>{setResetMode(!resetMode);setNotice('')}}>{resetMode?'Back to sign in':'Forgot password?'}</button><button onClick={()=>navigate('home')}>Return to website</button></div></section></main>}
+    {page==='auth' && <main className="auth-page"><section className="auth-card"><div className="eyebrow">ONI LABS CLIENT PORTAL</div>{session?.user&&profileLoading&&<p role="status">Checking your account access...</p>}{session?.user&&profileError&&<p role="alert">Unable to confirm your account access: {profileError}</p>}<h1>{resetMode?'Reset your password':authMode==='signup'?'Create your account':'Welcome back'}</h1><p>Sign in or create an account to start a private conversation with ONI LABS.</p><form onSubmit={authenticate}>{!resetMode&&authMode==='signup'&&<label>Your name<input value={displayName} onChange={e=>setDisplayName(e.target.value)} required minLength={2} placeholder="Your name"/></label>}<label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="you@example.com"/></label>{!resetMode&&<label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={8} placeholder="At least 8 characters"/></label>}<button className="button button-primary full" disabled={busy}>{busy?'Please waitâ€¦':resetMode?'Send reset link':authMode==='signup'?'Create account':'Sign in'} <ArrowUpRight size={16}/></button></form><div className="auth-links">{!resetMode&&<button onClick={()=>setAuthMode(authMode==='signup'?'login':'signup')}>{authMode==='signup'?'Already registered? Sign in':'Need an account? Sign up'}</button>}<button onClick={()=>{setResetMode(!resetMode);setNotice('')}}>{resetMode?'Back to sign in':'Forgot password?'}</button><button onClick={()=>navigate('home')}>Return to website</button></div></section></main>}
 
     {page==='chat' && <main className="inner-page workspace-page"><div className="page-intro small-intro"><div className="eyebrow">CLIENT SPACE</div><h1>Your private<br/><span>conversation.</span></h1></div><div className="chat-panel"><div className="chat-head"><div className="avatar">OL</div><div><strong>ONI LABS</strong><small>Private support conversation</small></div><span className="secure-label"><LockKeyhole size={14}/> Private</span></div><div className="message-list">{messages.length===0?<div className="empty-state"><MessageCircle size={28}/><strong>Your conversation starts here.</strong><span>Send a message and ONI LABS will reply in this private space.</span></div>:messages.map(m=><div key={m.id} className={`message ${m.sender_id===session?.user?.id?'mine':'theirs'}`}><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small></div>)}</div><form className="composer" onSubmit={sendMessage}><input value={messageText} onChange={e=>setMessageText(e.target.value)} placeholder="Write a messageâ€¦" maxLength={4000} required/><button className="button button-primary" disabled={busy||!messageText.trim()} aria-label="Send message"><Send size={17}/></button></form></div></main>}
 
-    {page==='admin' && profile?.role==='admin' && <main className="inner-page admin-page"><div className="page-intro small-intro"><div className="eyebrow">ADMINISTRATION</div><h1>Workspace<br/><span>overview.</span></h1><p className="lead">Manage visitor conversations and review incoming enquiries.</p></div><div className="admin-stats"><div><MessageCircle/><b>{conversations.length}</b><span>Conversations</span></div><div><ShieldCheck/><b>Protected</b><span>Role-based access</span></div><div><Cloud/><b>Connected</b><span>Supabase service</span></div></div><div className="admin-inbox"><aside><div className="inbox-heading"><h2>Conversations</h2><button className="text-link" onClick={loadConversations}>Refresh</button></div>{conversations.map(c=><button key={c.id} className={activeConversation===c.id?'conversation selected':'conversation'} onClick={()=>{setActiveConversation(c.id);loadMessages(c.id)}}><b>{conversationVisitorName(c)}</b><small>{new Date(c.updated_at).toLocaleString()}</small><span>{c.status}</span></button>)}{!conversations.length&&<p className="muted-note">No conversations yet.</p>}</aside><section className="admin-chat"><div className="chat-head"><div className="avatar">OL</div><div><strong>{conversationVisitorName(selectedConversation)}</strong><small>One-to-one private support</small></div></div><div className="message-list">{messages.map(m=><div key={m.id} className={`message ${m.sender_id===session?.user?.id?'mine':'theirs'}`}><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small></div>)}</div><form className="composer" onSubmit={sendMessage}><input value={messageText} onChange={e=>setMessageText(e.target.value)} placeholder="Reply to visitorâ€¦" maxLength={4000} disabled={!activeConversation} required/><button className="button button-primary" disabled={busy||!activeConversation||!messageText.trim()}><Send size={16}/></button></form></section></div></main>}
+    {page==='admin' && profile?.role!=='admin' && <main className="inner-page admin-page"><div className="page-intro small-intro"><div className="eyebrow">ADMINISTRATION</div><h1>Workspace<br/><span>access.</span></h1><p className="lead" role={profileLoading?'status':'alert'}>{profileLoading?'Checking administrator access...':profileError?'Unable to confirm administrator access: '+profileError:profile?'This account does not have administrator access.':'Sign in with an administrator account to open this workspace.'}</p></div></main>}
+
+    {page==='admin' && profile?.role==='admin' && <main className="inner-page admin-page">
+      <div className="page-intro small-intro"><div className="eyebrow">ADMINISTRATION</div><h1>Workspace<br/><span>overview.</span></h1><p className="lead">Manage visitor conversations and review incoming enquiries.</p></div>
+      <div className="admin-stats"><div><MessageCircle/><b>{conversations.length}</b><span>Conversations</span></div><div><ShieldCheck/><b>Protected</b><span>Role-based access</span></div><div><Cloud/><b>Connected</b><span>Supabase service</span></div></div>
+      <div className="admin-inbox">
+        <aside><div className="inbox-heading"><h2>Conversations</h2><button className="text-link" onClick={loadConversations}>Refresh</button></div>
+          {conversationsLoading ? <p className="muted-note" role="status">Loading conversations...</p>
+            : conversationsError ? <p className="muted-note" role="alert">Unable to load conversations: {conversationsError}</p>
+            : conversations.length ? conversations.map(c=><button key={c.id} className={activeConversation===c.id?'conversation selected':'conversation'} onClick={()=>{setActiveConversation(c.id);loadMessages(c.id)}}><b>{conversationVisitorName(c)}</b><small>{new Date(c.updated_at).toLocaleString()}</small><span>{c.status}</span></button>)
+            : <p className="muted-note" role="status">No conversations yet.</p>}
+        </aside>
+        <section className="admin-chat"><div className="chat-head"><div className="avatar">OL</div><div><strong>{conversationVisitorName(selectedConversation)}</strong><small>One-to-one private support</small></div></div><div className="message-list">{messages.map(m=><div key={m.id} className={'message '+(m.sender_id===session?.user?.id?'mine':'theirs')}><p>{m.body}</p><small>{new Date(m.created_at).toLocaleString()}</small></div>)}</div><form className="composer" onSubmit={sendMessage}><input value={messageText} onChange={e=>setMessageText(e.target.value)} placeholder="Reply to visitor..." maxLength={4000} disabled={!activeConversation} required/><button className="button button-primary" disabled={busy||!activeConversation||!messageText.trim()}><Send size={16}/></button></form></section>
+      </div>
+    </main>}
 
     {page==='account' && <main className="inner-page"><div className="page-intro"><div className="eyebrow">YOUR ACCOUNT</div><h1>Account<br/><span>settings.</span></h1></div><div className="account-card"><UserRound/><h2>{profile?.display_name||'Your account'}</h2><p>{session?.user?.email}</p><button className="button button-outline" onClick={openWorkspace}>Open workspace</button><button className="button button-ghost" onClick={signOut}>Sign out <LogOut size={15}/></button></div></main>}
 

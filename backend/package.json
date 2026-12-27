@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "node --import tsx --test test/fileValidation.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
